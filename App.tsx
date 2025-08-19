@@ -1,12 +1,8 @@
-import { View, Text } from 'react-native'
-import React from 'react'
+import React from "react";
+import AddEntries from "./screens/AddEntries";
 
 const App = () => {
-  return (
-    <View>
-      <Text>App</Text>
-    </View>
-  )
-}
+  return <AddEntries />;
+};
 
-export default App
+export default App;
