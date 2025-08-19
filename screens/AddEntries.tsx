@@ -3,7 +3,6 @@ import {
     View,
     Text,
     TextInput,
-    Button,
     FlatList,
     StyleSheet,
     Alert,
@@ -18,102 +17,97 @@ const AddEntries = () => {
     const [name, setName] = useState("");
     const [age, setAge] = useState("");
     const [users, setUsers] = useState<any[]>([]);
+    const [editingUserId, setEditingUserId] = useState<number | null>(null);
 
-    // Open database + create table
+    // create table
+    const initDB = async () => {
+        try {
+            const dbConn = await SQLite.openDatabase({ name: "mydb.db", location: "default" });
+            setDb(dbConn);
+
+            dbConn.transaction((tx: any) => {
+                tx.executeSql(
+                    "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, age INTEGER);",
+                    [],
+                    () => fetchUsers(dbConn),
+                    (error: any) => console.log("Table creation error:", error)
+                );
+            });
+        } catch (err) {
+            console.log("DB error:", err);
+        }
+    };
+
     useEffect(() => {
-        const initDB = async () => {
-            try {
-                const dbConn = await SQLite.openDatabase({
-                    name: "mydb.db",
-                    location: "default",
-                });
-                console.log("Database opened");
-
-                setDb(dbConn);
-
-                dbConn.transaction((tx: any) => {
-                    tx.executeSql(
-                        "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, age INTEGER);",
-                        [],
-                        () => {
-                            console.log("Table ready");
-                            fetchUsers(dbConn);
-                        },
-                        (error: any) => console.log("Table creation error:", error)
-                    );
-                });
-            } catch (err) {
-                console.log("DB error:", err);
-            }
-        };
-
         initDB();
     }, []);
 
     const addUser = () => {
-        if (!db) {
-            Alert.alert("Error", "Database not ready yet");
-            return;
-        }
-        if (!name || !age) {
-            Alert.alert("Error", "Please enter name and age");
-            return;
-        }
+        if (!db) return Alert.alert("Error", "Database not ready yet");
+        if (!name || !age) return Alert.alert("Error", "Please enter name and age");
 
         db.transaction((tx: any) => {
             tx.executeSql(
                 "INSERT INTO users (name, age) VALUES (?, ?)",
                 [name, age],
                 () => {
-                    console.log("User inserted");
+                    fetchUsers(db);
+                    setName(""); setAge("");
+                },
+                (error: any) => console.log("Insert error:", error)
+            );
+        });
+    };
+
+    const updateUser = () => {
+        if (!db) return Alert.alert("Error", "Database not ready yet");
+        if (!name || !age) return Alert.alert("Error", "Please enter name and age");
+        if (editingUserId === null) return;
+
+        db.transaction((tx: any) => {
+            tx.executeSql(
+                "UPDATE users SET name = ?, age = ? WHERE id = ?",
+                [name, age, editingUserId],
+                () => {
                     fetchUsers(db);
                     setName("");
                     setAge("");
+                    setEditingUserId(null); // reset editing state
                 },
-                (error: any) => {
-                    console.log("Insert error:", error);
-                }
+                (error: any) => console.log("Update error:", error)
             );
         });
     };
 
     const fetchUsers = (dbConn: any) => {
-        if (!dbConn) return;
-
         dbConn.transaction((tx: any) => {
-            tx.executeSql("SELECT * FROM users", [], (tx: any, results: any) => {
-                const rows = results.rows;
-                let data: any[] = [];
-                for (let i = 0; i < rows.length; i++) {
-                    data.push(rows.item(i));
-                }
-                console.log("Users fetched:", data);
+            tx.executeSql("SELECT * FROM users", [], (_: any, results: any) => {
+                const data = Array.from({ length: results.rows.length }, (_, i) => results.rows.item(i));
                 setUsers(data);
             });
         });
     };
 
     const deleteUser = (id: number) => {
-        if (!db) return;
-
         db.transaction((tx: any) => {
             tx.executeSql(
                 "DELETE FROM users WHERE id = ?",
                 [id],
-                () => {
-                    console.log("User deleted");
-                    fetchUsers(db);
-                },
-                (error: any) => {
-                    console.log("Delete error:", error);
-                }
+                () => fetchUsers(db),
+                (error: any) => console.log("Delete error:", error)
             );
         });
     };
 
+    const editUser = (user: any) => {
+        setName(user.name);
+        setAge(String(user.age));
+        setEditingUserId(user.id);
+    };
+
     return (
         <View style={styles.container}>
-            <Text style={styles.heading}>Add User</Text>
+            <Text style={styles.heading}>{editingUserId ? "Update User" : "Add User"}</Text>
 
             <TextInput
                 style={styles.input}
@@ -131,21 +125,13 @@ const AddEntries = () => {
                 keyboardType="numeric"
             />
 
-            {/* <Button title="Save User" onPress={addUser} /> */}
-            <TouchableOpacity onPress={addUser}
-                style={{
-                    backgroundColor: '#C59560',
-                    padding: 10,
-                    borderRadius: 5,
-                }}>
-                <Text
-                    style={{
-                        color: '#000',
-                        fontWeight: 'bold',
-                        textAlign: 'center',
-                        fontSize: 18
-                    }}>
-                    Save User</Text>
+            <TouchableOpacity
+                onPress={editingUserId ? updateUser : addUser}
+                style={styles.saveBtn}
+            >
+                <Text style={styles.saveText}>
+                    {editingUserId ? "Update User" : "Save User"}
+                </Text>
             </TouchableOpacity>
 
             <Text style={styles.heading}>Users List</Text>
@@ -155,19 +141,23 @@ const AddEntries = () => {
                 renderItem={({ item }) => (
                     <View style={styles.userRow}>
                         <View>
-                            <Text style={[styles.listItem]}>
-                                {item.id}. Name : {item.name}
-                            </Text>
-                            <Text style={[styles.listItem]}>
-                                Age : {item.age}
-                            </Text>
+                            <Text style={styles.listItem}>{item.id}. Name : {item.name}</Text>
+                            <Text style={styles.listItem}>Age : {item.age}</Text>
                         </View>
-                        <TouchableOpacity
-                            style={styles.deleteBtn}
-                            onPress={() => deleteUser(item.id)}
-                        >
-                            <Text style={styles.deleteText}>Delete</Text>
-                        </TouchableOpacity>
+                        <View style={{ flexDirection: "row", gap: 10 }}>
+                            <TouchableOpacity
+                                style={styles.editBtn}
+                                onPress={() => editUser(item)}
+                            >
+                                <Text style={styles.btnText}>Edit</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                style={styles.deleteBtn}
+                                onPress={() => deleteUser(item.id)}
+                            >
+                                <Text style={styles.btnText}>Delete</Text>
+                            </TouchableOpacity>
+                        </View>
                     </View>
                 )}
             />
@@ -198,7 +188,7 @@ const styles = StyleSheet.create({
     listItem: {
         fontSize: 16,
         paddingVertical: 4,
-        color: "black",
+        color: "black"
     },
     userRow: {
         flexDirection: "row",
@@ -208,13 +198,34 @@ const styles = StyleSheet.create({
         borderBottomWidth: 1,
         borderBottomColor: "#eee",
     },
-    deleteBtn: {
-        backgroundColor: "#3338A0",
+    saveBtn: {
+        backgroundColor: "#541212",
+        padding: 10,
+        borderRadius: 5,
+        marginBottom: 10,
+    },
+    saveText: {
+        color: "#F7F7F7",
+        fontWeight: "bold",
+        textAlign: "center",
+        fontSize: 18
+    },
+    editBtn: {
+        backgroundColor: "#0F0E0E",
         paddingHorizontal: 10,
         paddingVertical: 5,
-        borderRadius: 5,
+        borderRadius: 5
     },
-    deleteText: { color: "#fff", fontWeight: "bold" },
+    deleteBtn: {
+        backgroundColor: "#468A9A",
+        paddingHorizontal: 10,
+        paddingVertical: 5,
+        borderRadius: 5
+    },
+    btnText: {
+        color: "#F7F7F7",
+        fontWeight: "bold"
+    },
 });
 
 export default AddEntries;
